@@ -756,6 +756,9 @@ int pthread_mutex_timedlock(pthread_mutex_t *mutex, const struct timespec *timeo
     if (!mutex) {
         return EINVAL;
     }
+    if (!timeout || timeout->tv_nsec < 0 || timeout->tv_nsec >= 1000000000L) {
+        return EINVAL;
+    }
     int res = pthread_mutex_init_if_static(mutex);
     if (res != 0) {
         return res;
@@ -763,8 +766,11 @@ int pthread_mutex_timedlock(pthread_mutex_t *mutex, const struct timespec *timeo
 
     struct timespec currtime;
     clock_gettime(CLOCK_REALTIME, &currtime);
-    TickType_t tmo = ((timeout->tv_sec - currtime.tv_sec) * 1000 +
-                      (timeout->tv_nsec - currtime.tv_nsec) / 1000000) / portTICK_PERIOD_MS;
+    time_t tmo64 = ((timeout->tv_sec - currtime.tv_sec) * 1000 +
+                           (timeout->tv_nsec - currtime.tv_nsec) / 1000000) / portTICK_PERIOD_MS;
+    /* A timeout that has passed is clamped to 0. */
+    /* A timeout >= portMAX_DELAY is clamped to portMAX_DELAY-1. */
+    TickType_t tmo = (tmo64 < 0) ? 0 : (tmo64 >= portMAX_DELAY) ? portMAX_DELAY-1 : tmo64;
 
     res = pthread_mutex_lock_internal((esp_pthread_mutex_t *)*mutex, tmo);
     if (res == EBUSY) {
